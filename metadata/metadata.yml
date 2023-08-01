@@ -1,0 +1,8 @@
+metadata_version: 1
+name: DESeq2
+description: |-
+  Differential gene expression analysis with multiple potential input types.
+
+  https://bioconductor.org/packages/release/bioc/vignettes/DESeq2/inst/doc/DESeq2.html
+authors:
+- name: Sandra Hoffberg
