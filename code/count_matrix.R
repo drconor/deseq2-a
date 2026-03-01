@@ -4,18 +4,53 @@ library(ggplot2)
 source("config.R", local=TRUE)
 
 # Read in the raw read counts
-rawCounts <- read.csv(counts)
+# featureCounts files are tab-delimited with comment header
+rawCounts <- read.table(counts, header=TRUE, sep="\t", comment.char="#", stringsAsFactors=FALSE)
 
 # Read in the sample mappings
-sampleData <- read.csv(metadata)
+# Check if metadata file exists, otherwise create hardcoded metadata
+use_hardcoded <- TRUE
+if (length(metadata) > 0) {
+    if (!is.na(metadata) && nchar(as.character(metadata)) > 0) {
+        if (file.exists(as.character(metadata))) {
+            sampleData <- read.csv(metadata)
+            print(paste("Using metadata from file:", metadata))
+            use_hardcoded <- FALSE
+        }
+    }
+}
+
+if (use_hardcoded) {
+    # Hardcoded metadata for Atopic Dermatitis samples
+    sampleData <- data.frame(
+        Run = c("SRR12553604", "SRR12553603", "SRR12553600", 
+                "SRR12553602", "SRR12553601", "SRR12553598"),
+        condition = c("AL", "AL", "AL", "AN", "AN", "AN"),
+        group_name = c("Atopic_Lesional", "Atopic_Lesional", "Atopic_Lesional",
+                       "Atopic_Nonlesional", "Atopic_Nonlesional", "Atopic_Nonlesional"),
+        stringsAsFactors = FALSE
+    )
+    print("Using hardcoded metadata for AL vs AN comparison")
+    print(sampleData)
+}
 
 ### Construct DESEQDataSet Object
 
 # Convert count data to a matrix of appropriate form that DEseq2 can read
-geneID <- rawCounts$Gene.ID
+geneID <- rawCounts$Geneid
 sampleIndex <- grepl("SRR\\d+", colnames(rawCounts))
 rawCounts <- as.matrix(rawCounts[,sampleIndex])
 rownames(rawCounts) <- geneID
+
+# Extract sample IDs from column names (they contain full paths)
+# Example: "../data/SRR12553601Aligned.sortedByCoord.out/SRR12553601Aligned.sortedByCoord.out.bam"
+sample_ids <- colnames(rawCounts)
+# Extract just the SRR ID using regex
+sample_ids <- sub(".*(SRR\\d+).*", "\\1", sample_ids)
+colnames(rawCounts) <- sample_ids
+
+print("Count matrix sample IDs:")
+print(colnames(rawCounts))
 head(rawCounts)
 
 # Convert sample variable mappings to an appropriate form that DESeq2 can read

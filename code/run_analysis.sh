@@ -9,16 +9,13 @@ echo "DESeq2 Analysis for Atopic Dermatitis"
 echo "=========================================="
 echo ""
 
-# Step 1: Create metadata file
-echo "Step 1: Creating metadata file..."
-bash create_metadata.sh
-echo ""
-
-# Step 2: Run DESeq2 analysis
-echo "Step 2: Running DESeq2 analysis..."
+# Run DESeq2 analysis with hardcoded metadata
+echo "Running DESeq2 analysis..."
 echo "  - Input: /data/TranscriptAbundance/featureCounts/feature_counts.txt"
-echo "  - Metadata: /scratch/metadata.csv"
+echo "  - Metadata: Hardcoded in count_matrix.R"
 echo "  - Comparing: AL (Atopic Lesional) vs AN (Atopic Non-lesional)"
+echo "  - Samples AL: SRR12553604, SRR12553603, SRR12553600"
+echo "  - Samples AN: SRR12553602, SRR12553601, SRR12553598"
 echo ""
 
 bash runDESeq2.sh \
@@ -27,7 +24,7 @@ bash runDESeq2.sh \
   "" \
   "" \
   "" \
-  "../scratch/metadata.csv" \
+  "" \
   "condition" \
   "5" \
   "0.05" \
