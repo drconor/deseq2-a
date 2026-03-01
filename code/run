@@ -2,4 +2,13 @@
 set -ex
 
 # This is the master script for the capsule. When you click "Reproducible Run", the code in this file will execute.
-bash runDESeq2.sh "$@"
+
+# If no arguments provided, run the simplified analysis workflow
+if [ $# -eq 0 ]; then
+    echo "Running simplified DESeq2 analysis workflow..."
+    bash run_analysis.sh
+else
+    # Original behavior with manual parameters
+    bash runDESeq2.sh "$@"
+fi
+

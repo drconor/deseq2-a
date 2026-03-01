@@ -7,7 +7,7 @@ args <- commandArgs(trailingOnly=TRUE)
 
 if (length(args) == 0 | nchar(args[2])==0) {
 #if (length(str(args[1]))==0) {
-    counts <- list.files(path = "../data", pattern = ".*raw.*", full.names = TRUE, recursive=TRUE)
+    counts <- list.files(path = "../data", pattern = "raw*", full.names = TRUE, recursive=TRUE)
 } else {
     counts <- args[2]
 }
@@ -43,7 +43,12 @@ print(paste("Type of transcript abundance analysis:", analysis))
 
 
 if (length(args) == 0 | nchar(args[6])==0) {
-    metadata <- list.files(path = "../data", pattern = ".*etadata.*", full.names = TRUE, recursive=TRUE)
+    # First check if metadata exists in /scratch
+    if (file.exists("../scratch/metadata.csv")) {
+        metadata <- "../scratch/metadata.csv"
+    } else {
+        metadata <- list.files(path = "../data", pattern = ".*etadata.*", full.names = TRUE, recursive=TRUE)
+    }
 } else {
     metadata <- args[6]
 }
