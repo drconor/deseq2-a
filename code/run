@@ -3,6 +3,12 @@ set -ex
 
 # This is the master script for the capsule. When you click "Reproducible Run", the code in this file will execute.
 
+# Create metadata file if it doesn't exist
+if [ ! -f ../scratch/metadata.csv ]; then
+    echo "Creating metadata file..."
+    bash create_metadata.sh
+fi
+
 # If no arguments provided, run the simplified analysis workflow
 if [ $# -eq 0 ]; then
     echo "Running simplified DESeq2 analysis workflow..."
