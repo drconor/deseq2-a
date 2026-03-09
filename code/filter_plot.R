@@ -44,7 +44,7 @@ for (i in 1:plots) {
   a <- plotCounts(deseq2Data, gene=res@rownames[i], intgroup=condition, returnData=TRUE)
 
   b <- ggplot(a, aes(x=condition, y=count)) + 
-      geom_point(position=position_jitter(w=0.1,h=0), color="red") + 
+      geom_point(position=position_jitter(w=0.1,h=0), color="limegreen") + 
       theme(axis.text.x = element_text(angle = 45, vjust = 1, hjust=1))
 
   ggsave(file=paste("../results/plots_by_gene/", res@rownames[i], ".png", sep=""), plot=b, width=10, height=8)
