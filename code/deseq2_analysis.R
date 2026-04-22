@@ -313,7 +313,7 @@ for (i in 1:plots) {
     a <- plotCounts(deseq2Data, gene=res@rownames[i], intgroup=condition, returnData=TRUE)
     
     b <- ggplot(a, aes(x=condition, y=count)) + 
-        geom_point(position=position_jitter(w=0.1,h=0), color="limegreen") + 
+        geom_point(position=position_jitter(w=0.1,h=0), color="black", size=3.0) + 
         theme(axis.text.x = element_text(angle = 45, vjust = 1, hjust=1))
     
     ggsave(file=file.path(plots_dir, paste0(res@rownames[i], ".png")), plot=b, width=10, height=8)
