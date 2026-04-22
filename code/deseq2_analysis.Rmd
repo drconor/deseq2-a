@@ -1,0 +1,634 @@
+---
+title: "DESeq2 Differential Expression Analysis"
+author: "Interactive Analysis Notebook"
+date: "`r Sys.Date()`"
+output:
+  html_document:
+    toc: true
+    toc_float: true
+    toc_depth: 3
+    code_folding: show
+    theme: flatly
+    highlight: tango
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(
+  echo = TRUE,
+  warning = FALSE,
+  message = FALSE,
+  fig.width = 10,
+  fig.height = 8
+)
+```
+
+# Overview
+
+This notebook performs differential gene expression analysis using DESeq2. You can configure parameters at the beginning of each section to customize your analysis.
+
+**Key features:**
+- Multiple input data types supported (Count Matrix, Transcript Abundance, HTSeq, SummarizedExperiment)
+- Interactive parameter configuration
+- Quality control and filtering
+- Comprehensive visualizations
+- Exportable results
+
+---
+
+# 1. Configuration & Setup
+
+## 1.1 Analysis Parameters
+
+Configure your analysis parameters here:
+
+```{r config-params}
+# ============================================================================
+# INPUT DATA CONFIGURATION
+# ============================================================================
+
+# Type of input data (choose one):
+# - "Count_matrix" (e.g., featureCounts output)
+# - "Transcript_abundance" (e.g., kallisto, salmon)
+# - "HTSeq-count"
+# - "SummarizedExperiment"
+input_type <- "Count_matrix"
+
+# Path to single data file (for Count_matrix or SummarizedExperiment)
+single_file_path <- "/data/TranscriptAbundance/featureCounts/feature_counts.txt"
+
+# Keyword for multiple files (for Transcript_abundance or HTSeq-count)
+# Leave empty to use default pattern
+file_keyword <- ""
+
+# Transcript-to-gene mapping file (for Transcript_abundance)
+tx2gene_file <- ""
+
+# Type of transcript abundance analysis (kallisto, salmon, etc.)
+analysis_type <- "kallisto"
+
+# Sample metadata file path (leave empty to use hardcoded or auto-detected)
+metadata_file <- ""
+
+# ============================================================================
+# ANALYSIS PARAMETERS
+# ============================================================================
+
+# Name of the condition column in metadata
+condition_column <- "condition"
+
+# Minimum number of reads threshold for filtering
+min_read_count <- 5
+
+# Alpha (significance threshold) for adjusted p-value
+alpha_threshold <- 0.05
+
+# Number of top genes to plot individually
+n_genes_to_plot <- 6
+
+# Output file name (without extension)
+output_filename <- "DESeq2_results"
+
+# ============================================================================
+# OUTPUT SETTINGS
+# ============================================================================
+
+# Set working directory to /code for consistent behavior
+setwd("/code")
+
+# Output to ../results_rmd/ for RMD analysis
+output_dir <- "../results_rmd"
+if (!dir.exists(output_dir)) {
+  dir.create(output_dir, recursive = TRUE)
+}
+
+plots_dir <- file.path(output_dir, "plots_by_gene")
+if (!dir.exists(plots_dir)) {
+  dir.create(plots_dir, recursive = TRUE)
+}
+
+cat("✓ Configuration loaded\n")
+cat("  Input type:", input_type, "\n")
+cat("  Condition:", condition_column, "\n")
+cat("  Min reads:", min_read_count, "\n")
+cat("  Alpha:", alpha_threshold, "\n")
+```
+
+## 1.2 Load Required Libraries
+
+```{r load-libraries}
+# Load required packages
+library(DESeq2)
+library(ggplot2)
+library(tximport)
+
+cat("✓ Libraries loaded successfully\n")
+```
+
+---
+
+# 2. Data Loading
+
+## 2.1 Load Sample Metadata
+
+```{r load-metadata}
+# Check for metadata file or create hardcoded version
+use_hardcoded <- TRUE
+
+if (metadata_file != "" && file.exists(metadata_file)) {
+  sampleData <- read.csv(metadata_file)
+  cat("✓ Loaded metadata from file:", metadata_file, "\n")
+  use_hardcoded <- FALSE
+} else if (file.exists("../scratch/metadata.csv")) {
+  sampleData <- read.csv("../scratch/metadata.csv")
+  cat("✓ Loaded metadata from ../scratch/metadata.csv\n")
+  use_hardcoded <- FALSE
+} else {
+  # Search for metadata in data directory
+  metadata_files <- list.files(path = "../data", pattern = ".*etadata.*", 
+                                full.names = TRUE, recursive = TRUE)
+  if (length(metadata_files) > 0) {
+    sampleData <- read.csv(metadata_files[1])
+    cat("✓ Loaded metadata from:", metadata_files[1], "\n")
+    use_hardcoded <- FALSE
+  }
+}
+
+if (use_hardcoded) {
+  # Hardcoded metadata for Atopic Dermatitis samples
+  sampleData <- data.frame(
+    Run = c("SRR12553604", "SRR12553603", "SRR12553600", 
+            "SRR12553602", "SRR12553601", "SRR12553598"),
+    condition = c("AL", "AL", "AL", "AN", "AN", "AN"),
+    group_name = c("Atopic_Lesional", "Atopic_Lesional", "Atopic_Lesional",
+                   "Atopic_Nonlesional", "Atopic_Nonlesional", "Atopic_Nonlesional"),
+    stringsAsFactors = FALSE
+  )
+  cat("ℹ Using hardcoded metadata for AL vs AN comparison\n")
+}
+
+# Display metadata
+knitr::kable(sampleData, caption = "Sample Metadata")
+```
+
+## 2.2 Load Input Data
+
+```{r load-data}
+if (input_type == "Count_matrix") {
+  # ========================================================================
+  # COUNT MATRIX PROCESSING
+  # ========================================================================
+  cat("\n=== Processing Count Matrix ===\n")
+  
+  # Read raw counts
+  rawCounts <- read.table(single_file_path, header = TRUE, sep = "\t", 
+                          comment.char = "#", stringsAsFactors = FALSE)
+  
+  # Extract gene IDs and count matrix
+  geneID <- rawCounts$Geneid
+  sampleIndex <- grepl("SRR\\d+", colnames(rawCounts))
+  rawCounts <- as.matrix(rawCounts[, sampleIndex])
+  rownames(rawCounts) <- geneID
+  
+  # Clean up sample names
+  sample_ids <- colnames(rawCounts)
+  sample_ids <- sub(".*(SRR\\d+).*", "\\1", sample_ids)
+  colnames(rawCounts) <- sample_ids
+  
+  cat("✓ Loaded", nrow(rawCounts), "genes across", ncol(rawCounts), "samples\n")
+  
+  # Prepare sample data
+  rownames(sampleData) <- sampleData$Run
+  
+  # Handle different metadata structures
+  if ("Sample.Characteristic.biopsy.site." %in% colnames(sampleData)) {
+    keep <- c("Sample.Characteristic.biopsy.site.", "Sample.Characteristic.individual.")
+    sampleData <- sampleData[, keep]
+    colnames(sampleData) <- c("tissueType", "individualID")
+    sampleData$individualID <- factor(sampleData$individualID)
+  } else {
+    keep_cols <- setdiff(colnames(sampleData), "Run")
+    sampleData <- sampleData[, keep_cols, drop = FALSE]
+    for (col in colnames(sampleData)) {
+      sampleData[[col]] <- factor(sampleData[[col]])
+    }
+  }
+  
+  # Align counts with metadata
+  rawCounts <- rawCounts[, unique(rownames(sampleData))]
+  
+  # Create DESeq2 dataset
+  if (condition_column %in% colnames(sampleData)) {
+    design_formula <- as.formula(paste("~", condition_column))
+  } else {
+    design_formula <- as.formula(paste("~", colnames(sampleData)[1]))
+    cat("⚠ Condition", condition_column, "not found. Using", 
+        colnames(sampleData)[1], "\n")
+  }
+  
+  deseq2Data <- DESeqDataSetFromMatrix(
+    countData = rawCounts, 
+    colData = sampleData, 
+    design = design_formula
+  )
+  
+  condition <- condition_column
+  
+} else if (input_type == "Transcript_abundance") {
+  # ========================================================================
+  # TRANSCRIPT ABUNDANCE PROCESSING
+  # ========================================================================
+  cat("\n=== Processing Transcript Abundance ===\n")
+  
+  # Find transcript files
+  if (file_keyword != "") {
+    file_pattern <- paste(".*", file_keyword, ".*", sep = "")
+    transcripts <- list.files(path = "../data", pattern = file_pattern, 
+                              full.names = TRUE, recursive = TRUE)
+  } else {
+    transcripts <- list.files(path = "../data", pattern = "abundance", 
+                              full.names = TRUE, recursive = TRUE)
+  }
+  
+  cat("✓ Found", length(transcripts), "transcript files\n")
+  
+  # Load tx2gene mapping
+  if (tx2gene_file != "") {
+    tx2gene <- read.csv(tx2gene_file)
+  } else {
+    tx2gene_files <- list.files(path = "../data", pattern = ".*gene.*", 
+                                full.names = TRUE, recursive = TRUE)
+    if (length(tx2gene_files) > 0) {
+      tx2gene <- read.csv(tx2gene_files[1])
+      cat("✓ Loaded tx2gene from:", tx2gene_files[1], "\n")
+    } else {
+      stop("tx2gene file required for transcript abundance analysis")
+    }
+  }
+  
+  # Import transcripts
+  txi <- tximport(transcripts, type = analysis_type, tx2gene = tx2gene, 
+                  ignoreAfterBar = TRUE)
+  
+  # Create DESeq2 dataset
+  deseq2Data <- DESeqDataSetFromTximport(
+    txi,
+    colData = sampleData,
+    design = ~ condition
+  )
+  
+  condition <- condition_column
+  
+} else if (input_type == "HTSeq-count") {
+  # ========================================================================
+  # HTSEQ-COUNT PROCESSING
+  # ========================================================================
+  cat("\n=== Processing HTSeq-count Files ===\n")
+  
+  # Find HTSeq files
+  if (file_keyword != "") {
+    file_pattern <- paste(".*", file_keyword, ".*", sep = "")
+    transcripts <- list.files(path = "../data", pattern = file_pattern, 
+                              full.names = TRUE, recursive = TRUE)
+  } else {
+    transcripts <- list.files(path = "../data", pattern = ".*", 
+                              full.names = TRUE, recursive = TRUE)
+  }
+  
+  # Prepare sample table
+  sampleTable <- data.frame(
+    sampleName = sampleData$file,
+    fileName = transcripts,
+    condition = sampleData$condition
+  )
+  
+  # Create DESeq2 dataset
+  deseq2Data <- DESeqDataSetFromHTSeqCount(
+    sampleTable = sampleTable,
+    directory = "../data",
+    design = ~ condition
+  )
+  
+  condition <- condition_column
+  
+} else if (input_type == "SummarizedExperiment") {
+  # ========================================================================
+  # SUMMARIZEDEXPERIMENT PROCESSING
+  # ========================================================================
+  cat("\n=== Processing SummarizedExperiment ===\n")
+  
+  deseq_object <- readRDS(single_file_path)
+  deseq2Data <- DESeqDataSet(deseq_object, design = ~ cell + dex)
+  condition <- condition_column
+  
+} else {
+  stop("Unknown input type: ", input_type)
+}
+
+cat("\n✓ DESeq2 dataset created successfully\n")
+cat("  Dimensions:", nrow(deseq2Data), "genes ×", ncol(deseq2Data), "samples\n")
+```
+
+---
+
+# 3. Quality Control & Filtering
+
+## 3.1 Pre-filtering Statistics
+
+```{r pre-filter-stats}
+cat("=== Pre-filtering Statistics ===\n")
+cat("Total genes:", nrow(deseq2Data), "\n")
+cat("Total samples:", ncol(deseq2Data), "\n\n")
+
+# Count distribution before filtering
+total_counts <- rowSums(counts(deseq2Data))
+cat("Count distribution summary:\n")
+print(summary(total_counts))
+
+# Plot count distribution
+hist(log10(total_counts + 1), breaks = 50, 
+     main = "Distribution of Gene Counts (Pre-filtering)",
+     xlab = "log10(Total Counts + 1)", 
+     col = "lightblue", border = "white")
+abline(v = log10(min_read_count + 1), col = "red", lwd = 2, lty = 2)
+legend("topright", legend = paste("Filter threshold =", min_read_count), 
+       col = "red", lty = 2, lwd = 2)
+```
+
+## 3.2 Apply Filtering
+
+```{r apply-filter}
+cat("\n=== Applying Filter ===\n")
+cat("Removing genes with ≤", min_read_count, "total reads\n\n")
+
+# Show effect of filtering
+cat("Before filtering:", nrow(deseq2Data), "genes\n")
+genes_passing <- sum(rowSums(counts(deseq2Data)) > min_read_count)
+cat("After filtering:", genes_passing, "genes\n")
+cat("Removed:", nrow(deseq2Data) - genes_passing, "genes (",
+    round(100 * (nrow(deseq2Data) - genes_passing) / nrow(deseq2Data), 1), "%)\n\n")
+
+# Apply filter
+deseq2Data <- deseq2Data[rowSums(counts(deseq2Data)) > min_read_count, ]
+
+cat("✓ Filtering complete\n")
+```
+
+---
+
+# 4. DESeq2 Analysis
+
+## 4.1 Run DESeq2
+
+```{r run-deseq2}
+cat("\n=== Running DESeq2 Analysis ===\n")
+cat("This may take a few minutes...\n\n")
+
+# Run DESeq2
+deseq2Data <- DESeq(deseq2Data)
+
+# Extract results
+deseq2Results <- results(deseq2Data, alpha = alpha_threshold)
+
+cat("✓ Analysis complete\n\n")
+
+# Print summary
+cat("=== Results Summary ===\n")
+summary(deseq2Results)
+```
+
+## 4.2 Results Overview
+
+```{r results-overview}
+# Count significant genes
+n_sig <- sum(deseq2Results$padj < alpha_threshold, na.rm = TRUE)
+n_sig_up <- sum(deseq2Results$padj < alpha_threshold & 
+                deseq2Results$log2FoldChange > 0, na.rm = TRUE)
+n_sig_down <- sum(deseq2Results$padj < alpha_threshold & 
+                  deseq2Results$log2FoldChange < 0, na.rm = TRUE)
+
+cat("\n=== Significant Genes (padj <", alpha_threshold, ") ===\n")
+cat("Total significant:", n_sig, "\n")
+cat("  Up-regulated:", n_sig_up, "\n")
+cat("  Down-regulated:", n_sig_down, "\n\n")
+
+# Sort by adjusted p-value
+res_ordered <- deseq2Results[order(deseq2Results$padj), ]
+
+# Display top results
+cat("Top 10 most significant genes:\n")
+knitr::kable(
+  head(as.data.frame(res_ordered), 10),
+  caption = "Top 10 Significant Genes",
+  digits = 4
+)
+```
+
+## 4.3 Export Results
+
+```{r export-results}
+# Save full results table
+results_file <- file.path(output_dir, paste0(output_filename, ".csv"))
+write.csv(as.data.frame(res_ordered), file = results_file)
+
+cat("✓ Results saved to:", results_file, "\n")
+cat("  Total genes in results:", nrow(res_ordered), "\n")
+```
+
+---
+
+# 5. Visualizations
+
+## 5.1 MA Plot
+
+The MA plot shows the relationship between mean expression and log fold change, with significant genes highlighted.
+
+```{r ma-plot, fig.width=10, fig.height=7}
+# Create MA plot
+plotMA(deseq2Results, alpha = alpha_threshold, 
+       main = paste("MA Plot (alpha =", alpha_threshold, ")"),
+       ylim = c(-5, 5))
+
+# Save to file
+ma_file <- file.path(output_dir, "MA_plot.png")
+png(ma_file, width = 800, height = 600)
+plotMA(deseq2Results, alpha = alpha_threshold, 
+       main = paste("MA Plot (alpha =", alpha_threshold, ")"))
+dev.off()
+
+cat("✓ MA plot saved to:", ma_file, "\n")
+```
+
+## 5.2 Volcano Plot
+
+The volcano plot displays log fold change vs. statistical significance.
+
+```{r volcano-plot, fig.width=10, fig.height=8}
+# Prepare data for volcano plot
+res_df <- as.data.frame(deseq2Results)
+res_df$significant <- ifelse(res_df$padj < 0.01, "Yes", "No")
+res_df$significant[is.na(res_df$significant)] <- "No"
+
+# Create volcano plot
+with(res_df, plot(log2FoldChange, -log10(pvalue), 
+                  pch = 20, main = "Volcano Plot", 
+                  xlim = c(-3, 3), col = "gray"))
+
+# Highlight significant genes
+with(subset(res_df, padj < 0.01), 
+     points(log2FoldChange, -log10(pvalue), pch = 20, col = "blue"))
+
+with(subset(res_df, padj < 0.01 & abs(log2FoldChange) > 2), 
+     points(log2FoldChange, -log10(pvalue), pch = 20, col = "red"))
+
+# Add legend
+legend("topright", 
+       legend = c("Not significant", "padj < 0.01", "padj < 0.01 & |LFC| > 2"),
+       col = c("gray", "blue", "red"), pch = 20)
+
+# Save to file
+volcano_file <- file.path(output_dir, "volcano_plot.png")
+png(volcano_file, width = 800, height = 700)
+with(res_df, plot(log2FoldChange, -log10(pvalue), 
+                  pch = 20, main = "Volcano Plot", 
+                  xlim = c(-3, 3), col = "gray"))
+with(subset(res_df, padj < 0.01), 
+     points(log2FoldChange, -log10(pvalue), pch = 20, col = "blue"))
+with(subset(res_df, padj < 0.01 & abs(log2FoldChange) > 2), 
+     points(log2FoldChange, -log10(pvalue), pch = 20, col = "red"))
+legend("topright", 
+       legend = c("Not significant", "padj < 0.01", "padj < 0.01 & |LFC| > 2"),
+       col = c("gray", "blue", "red"), pch = 20)
+dev.off()
+
+cat("✓ Volcano plot saved to:", volcano_file, "\n")
+```
+
+## 5.3 PCA Plot
+
+Principal Component Analysis shows sample clustering based on gene expression.
+
+```{r pca-plot, fig.width=10, fig.height=8}
+# Variance stabilizing transformation
+vsdata <- vst(deseq2Data, blind = FALSE)
+
+# Create PCA plot
+pca_plot <- plotPCA(vsdata, intgroup = condition) + 
+  scale_color_manual(values = c("red", "forestgreen", "blue")) +
+  theme_bw() +
+  ggtitle("Principal Component Analysis") +
+  theme(plot.title = element_text(hjust = 0.5, size = 16, face = "bold"))
+
+print(pca_plot)
+
+# Save to file
+pca_file <- file.path(output_dir, "PCA.png")
+ggsave(pca_file, plot = pca_plot, width = 10, height = 10)
+
+cat("✓ PCA plot saved to:", pca_file, "\n")
+```
+
+## 5.4 Individual Gene Plots
+
+Plot normalized counts for the top significant genes.
+
+```{r gene-plots, fig.width=8, fig.height=6}
+cat("\n=== Generating Individual Gene Plots ===\n")
+cat("Creating plots for top", n_genes_to_plot, "genes...\n\n")
+
+for (i in 1:min(n_genes_to_plot, nrow(res_ordered))) {
+  gene_id <- rownames(res_ordered)[i]
+  
+  # Get plot data
+  plot_data <- plotCounts(deseq2Data, gene = gene_id, 
+                          intgroup = condition, returnData = TRUE)
+  
+  # Create plot
+  gene_plot <- ggplot(plot_data, aes(x = !!sym(condition), y = count)) + 
+    geom_point(position = position_jitter(w = 0.1, h = 0), 
+               color = "limegreen", size = 3) + 
+    theme_bw() +
+    ggtitle(paste("Gene:", gene_id)) +
+    theme(
+      plot.title = element_text(hjust = 0.5, size = 14, face = "bold"),
+      axis.text.x = element_text(angle = 45, vjust = 1, hjust = 1)
+    ) +
+    ylab("Normalized Counts")
+  
+  # Display in notebook
+  print(gene_plot)
+  
+  # Save to file
+  gene_file <- file.path(plots_dir, paste0(gene_id, ".png"))
+  ggsave(gene_file, plot = gene_plot, width = 10, height = 8)
+  
+  cat("  Plot", i, ":", gene_id, "saved\n")
+}
+
+cat("\n✓ All gene plots saved to:", plots_dir, "\n")
+```
+
+---
+
+# 6. Summary & Session Info
+
+## 6.1 Analysis Summary
+
+```{r summary}
+cat("\n========================================\n")
+cat("       ANALYSIS COMPLETE\n")
+cat("========================================\n\n")
+
+cat("Configuration:\n")
+cat("  Input type:", input_type, "\n")
+cat("  Samples:", ncol(deseq2Data), "\n")
+cat("  Genes analyzed:", nrow(res_ordered), "\n")
+cat("  Min read threshold:", min_read_count, "\n")
+cat("  Alpha threshold:", alpha_threshold, "\n\n")
+
+cat("Results:\n")
+cat("  Significant genes:", n_sig, "\n")
+cat("  Up-regulated:", n_sig_up, "\n")
+cat("  Down-regulated:", n_sig_down, "\n\n")
+
+cat("Outputs saved to:", output_dir, "\n")
+cat("  - Results CSV:", paste0(output_filename, ".csv"), "\n")
+cat("  - MA plot: MA_plot.png\n")
+cat("  - Volcano plot: volcano_plot.png\n")
+cat("  - PCA plot: PCA.png\n")
+cat("  - Gene plots:", n_genes_to_plot, "files in plots_by_gene/\n\n")
+
+cat("========================================\n")
+```
+
+## 6.2 Session Information
+
+```{r session-info}
+sessionInfo()
+```
+
+---
+
+# Notes
+
+**Tips for using this notebook:**
+
+1. **Modify parameters** at the top of Section 1.1 before running
+2. **Run chunks sequentially** using the "Run All" button or Ctrl/Cmd+Shift+Enter
+3. **Adjust filtering** by changing `min_read_count` in Section 1.1
+4. **Change significance threshold** by modifying `alpha_threshold`
+5. **Plot more/fewer genes** by adjusting `n_genes_to_plot`
+
+**Supported input types:**
+- **Count_matrix**: Standard count matrices (e.g., featureCounts, RSEM)
+- **Transcript_abundance**: Kallisto, Salmon, or similar quantifications
+- **HTSeq-count**: HTSeq count files
+- **SummarizedExperiment**: Pre-built R SummarizedExperiment objects
+
+**For reproducibility:**
+- Save this notebook with your results
+- Document any parameter changes
+- Keep track of software versions (see Session Info above)
+
+---
+
+*Analysis completed: `r Sys.time()`*

@@ -1,20 +1,61 @@
 #!/usr/bin/env bash
-set -ex
+set -euo pipefail
 
-# This is the master script for the capsule. When you click "Reproducible Run", the code in this file will execute.
+# Master script for DESeq2 analysis
+# Runs BOTH R script and RMD versions, outputs to separate folders
+
+echo "=========================================="
+echo "DESeq2 Differential Expression Analysis"
+echo "Running both R Script and RMD versions"
+echo "=========================================="
 
 # Create metadata file if it doesn't exist
 if [ ! -f ../scratch/metadata.csv ]; then
-    echo "Creating metadata file..."
-    bash create_metadata.sh
+    if [ -f create_metadata.sh ]; then
+        echo "Creating metadata file..."
+        bash create_metadata.sh
+    fi
 fi
 
-# If no arguments provided, run the simplified analysis workflow
-if [ $# -eq 0 ]; then
-    echo "Running simplified DESeq2 analysis workflow..."
-    bash run_analysis.sh
-else
-    # Original behavior with manual parameters
-    bash runDESeq2.sh "$@"
-fi
+# ============================================
+# Run R Script Version
+# ============================================
+echo ""
+echo "Step 1/2: Running R Script Analysis..."
+echo "Output: /results/results_rscript/"
+echo "------------------------------------------"
 
+export OUTPUT_DIR="../results/results_rscript"
+Rscript deseq2_analysis.R "$@"
+
+echo ""
+echo "✓ R Script analysis complete"
+
+# ============================================
+# Run RMD Version
+# ============================================
+echo ""
+echo "Step 2/2: Running R Markdown Analysis..."
+echo "Output: /results/results_rmd/"
+echo "------------------------------------------"
+
+# Create a temporary R script to render the RMD
+Rscript -e "rmarkdown::render('deseq2_analysis.Rmd', output_dir='../results/results_rmd', output_file='deseq2_analysis.html', quiet=FALSE)"
+
+echo ""
+echo "✓ R Markdown analysis complete"
+
+# ============================================
+# Summary
+# ============================================
+echo ""
+echo "=========================================="
+echo "✓ BOTH ANALYSES COMPLETE!"
+echo "=========================================="
+echo ""
+echo "Results saved to:"
+echo "  • R Script:    /results/results_rscript/"
+echo "  • R Markdown:  /results/results_rmd/"
+echo ""
+echo "Both outputs should be identical."
+echo "=========================================="

@@ -1,0 +1,15 @@
+#!/usr/bin/env bash
+# Comparison test script - runs both R script and RMD, then compares outputs
+set -euo pipefail
+
+echo "=========================================="
+echo "Running DESeq2 Comparison Test"
+echo "=========================================="
+
+cd /code
+Rscript compare_outputs.R
+
+echo ""
+echo "=========================================="
+echo "Test Complete"
+echo "=========================================="
