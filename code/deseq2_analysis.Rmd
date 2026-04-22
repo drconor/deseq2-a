@@ -54,7 +54,7 @@ Configure your analysis parameters here:
 input_type <- "Count_matrix"
 
 # Path to single data file (for Count_matrix or SummarizedExperiment)
-single_file_path <- "/data/TranscriptAbundance/featureCounts/feature_counts.txt"
+single_file_path <- "/data/TranscriptAbundance/star_salmon/salmon.merged.gene_counts.tsv"
 
 # Keyword for multiple files (for Transcript_abundance or HTSeq-count)
 # Leave empty to use default pattern
@@ -179,15 +179,16 @@ if (input_type == "Count_matrix") {
   # ========================================================================
   cat("\n=== Processing Count Matrix ===\n")
   
-  # Read raw counts
+  # Read raw counts with first column as rownames
   rawCounts <- read.table(single_file_path, header = TRUE, sep = "\t", 
-                          comment.char = "#", stringsAsFactors = FALSE)
+                          row.names = 1, comment.char = "#", stringsAsFactors = FALSE)
   
-  # Extract gene IDs and count matrix
-  geneID <- rawCounts$Geneid
-  sampleIndex <- grepl("SRR\\d+", colnames(rawCounts))
-  rawCounts <- as.matrix(rawCounts[, sampleIndex])
-  rownames(rawCounts) <- geneID
+  # Select only numeric columns (remove gene_name or other text columns)
+  numeric_cols <- sapply(rawCounts, is.numeric)
+  rawCounts <- rawCounts[, numeric_cols, drop = FALSE]
+  
+  # Round fractional counts to integers (required by DESeq2)
+  rawCounts <- round(rawCounts)
   
   # Clean up sample names
   sample_ids <- colnames(rawCounts)
@@ -411,13 +412,15 @@ cat("Total significant:", n_sig, "\n")
 cat("  Up-regulated:", n_sig_up, "\n")
 cat("  Down-regulated:", n_sig_down, "\n\n")
 
-# Sort by adjusted p-value
-res_ordered <- deseq2Results[order(deseq2Results$padj), ]
+# Sort by p-value (not adjusted) to get top genes for plotting
+# Convert to data.frame FIRST to preserve rownames, then order
+res_ordered <- as.data.frame(deseq2Results)
+res_ordered <- res_ordered[order(res_ordered$pvalue), ]
 
 # Display top results
 cat("Top 10 most significant genes:\n")
 knitr::kable(
-  head(as.data.frame(res_ordered), 10),
+  head(res_ordered, 10),
   caption = "Top 10 Significant Genes",
   digits = 4
 )
@@ -535,36 +538,53 @@ Plot normalized counts for the top significant genes.
 cat("\n=== Generating Individual Gene Plots ===\n")
 cat("Creating plots for top", n_genes_to_plot, "genes...\n\n")
 
-for (i in 1:min(n_genes_to_plot, nrow(res_ordered))) {
-  gene_id <- rownames(res_ordered)[i]
+# Clean results to remove NA p-values
+res_clean <- res_ordered[!is.na(rownames(res_ordered)), ]
+plots_generated <- 0
+
+for (i in 1:min(n_genes_to_plot, nrow(res_clean))) {
+  gene_id <- rownames(res_clean)[i]
   
-  # Get plot data
-  plot_data <- plotCounts(deseq2Data, gene = gene_id, 
-                          intgroup = condition, returnData = TRUE)
+  # Skip if gene is NA or empty
+  if (is.null(gene_id) || is.na(gene_id) || length(gene_id) == 0) {
+    next
+  }
   
-  # Create plot
-  gene_plot <- ggplot(plot_data, aes(x = !!sym(condition), y = count)) + 
-    geom_point(position = position_jitter(w = 0.1, h = 0), 
-               color = "limegreen", size = 3) + 
-    theme_bw() +
-    ggtitle(paste("Gene:", gene_id)) +
-    theme(
-      plot.title = element_text(hjust = 0.5, size = 14, face = "bold"),
-      axis.text.x = element_text(angle = 45, vjust = 1, hjust = 1)
-    ) +
-    ylab("Normalized Counts")
-  
-  # Display in notebook
-  print(gene_plot)
-  
-  # Save to file
-  gene_file <- file.path(plots_dir, paste0(gene_id, ".png"))
-  ggsave(gene_file, plot = gene_plot, width = 10, height = 8)
-  
-  cat("  Plot", i, ":", gene_id, "saved\n")
+  # Try to create plot, skip if it fails
+  tryCatch({
+    # Get plot data
+    plot_data <- plotCounts(deseq2Data, gene = gene_id, 
+                            intgroup = condition, returnData = TRUE)
+    
+    # Only create plot if we have data
+    if (nrow(plot_data) > 0) {
+      # Create plot
+      gene_plot <- ggplot(plot_data, aes(x = !!sym(condition), y = count)) + 
+        geom_point(position = position_jitter(w = 0.1, h = 0), 
+                   color = "limegreen", size = 3) + 
+        theme_bw() +
+        ggtitle(paste("Gene:", gene_id)) +
+        theme(
+          plot.title = element_text(hjust = 0.5, size = 14, face = "bold"),
+          axis.text.x = element_text(angle = 45, vjust = 1, hjust = 1)
+        ) +
+        ylab("Normalized Counts")
+      
+      # Display in notebook
+      print(gene_plot)
+      
+      # Save to file
+      gene_file <- file.path(plots_dir, paste0(gene_id, ".png"))
+      ggsave(gene_file, plot = gene_plot, width = 10, height = 8)
+      plots_generated <- plots_generated + 1
+      cat("  Plot", plots_generated, ":", gene_id, "saved\n")
+    }
+  }, error = function(e) {
+    # Skip genes that cause errors
+  })
 }
 
-cat("\n✓ All gene plots saved to:", plots_dir, "\n")
+cat("\n✓", plots_generated, "gene plots saved to:", plots_dir, "\n")
 ```
 
 ---

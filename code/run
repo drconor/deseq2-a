@@ -9,13 +9,29 @@ echo "DESeq2 Differential Expression Analysis"
 echo "Running both R Script and RMD versions"
 echo "=========================================="
 
-# Create metadata file if it doesn't exist
-if [ ! -f ../scratch/metadata.csv ]; then
-    if [ -f create_metadata.sh ]; then
-        echo "Creating metadata file..."
-        bash create_metadata.sh
-    fi
-fi
+# Use the metadata template from code directory
+echo "Using metadata template..."
+cp metadata_template.csv ../scratch/metadata.csv
+
+# Set default parameters for the salmon gene counts
+INPUT_TYPE="Count_matrix"
+COUNTS_FILE="../data/TranscriptAbundance/star_salmon/salmon.merged.gene_counts.tsv"
+METADATA_FILE="../scratch/metadata.csv"
+CONDITION="condition"
+MIN_READS="5"
+ALPHA="0.05"
+NUM_PLOTS="6"
+
+echo ""
+echo "Analysis Parameters:"
+echo "  Input Type: $INPUT_TYPE"
+echo "  Counts File: $COUNTS_FILE"
+echo "  Metadata: $METADATA_FILE"
+echo "  Condition Column: $CONDITION"
+echo "  Min Reads Filter: $MIN_READS"
+echo "  Alpha: $ALPHA"
+echo "  Number of Plots: $NUM_PLOTS"
+echo ""
 
 # ============================================
 # Run R Script Version
@@ -26,7 +42,7 @@ echo "Output: /results/results_rscript/"
 echo "------------------------------------------"
 
 export OUTPUT_DIR="../results/results_rscript"
-Rscript deseq2_analysis.R "$@"
+Rscript deseq2_analysis.R "$INPUT_TYPE" "$COUNTS_FILE" "" "" "" "$METADATA_FILE" "$CONDITION" "$MIN_READS" "$ALPHA" "$NUM_PLOTS" "deseq2_results"
 
 echo ""
 echo "✓ R Script analysis complete"
@@ -39,7 +55,6 @@ echo "Step 2/2: Running R Markdown Analysis..."
 echo "Output: /results/results_rmd/"
 echo "------------------------------------------"
 
-# Create a temporary R script to render the RMD
 Rscript -e "rmarkdown::render('deseq2_analysis.Rmd', output_dir='../results/results_rmd', output_file='deseq2_analysis.html', quiet=FALSE)"
 
 echo ""

@@ -115,8 +115,50 @@ if (input_type == "Count_matrix") {
     # ========================================================================
     print("Processing Count Matrix input...")
     
-    # Read in the raw read counts
-    rawCounts <- read.table(counts, header=TRUE, sep="\t", comment.char="#", stringsAsFactors=FALSE)
+    # Read in the raw read counts - DO NOT set row.names yet
+    rawCounts <- read.table(counts, header=TRUE, sep="\t", comment.char="#", stringsAsFactors=FALSE, check.names=FALSE)
+    
+    print("DEBUG: Initial data structure:")
+    print(paste("Class:", class(rawCounts)))
+    print(paste("Dimensions:", nrow(rawCounts), "x", ncol(rawCounts)))
+    print("First few column names:")
+    print(head(colnames(rawCounts), 10))
+    
+    # Extract gene IDs from first column (whatever it's called)
+    gene_id_col <- colnames(rawCounts)[1]
+    print(paste("DEBUG: Using column", gene_id_col, "as gene IDs"))
+    gene_ids <- rawCounts[[1]]
+    print(paste("First 5 gene IDs:", paste(head(gene_ids, 5), collapse=", ")))
+    
+    # Select only numeric columns (sample columns)
+    numeric_cols <- sapply(rawCounts, is.numeric)
+    count_matrix <- rawCounts[, numeric_cols, drop=FALSE]
+    
+    print(paste("DEBUG: After selecting numeric columns, dimensions:", nrow(count_matrix), "x", ncol(count_matrix)))
+    
+    # Convert to matrix and set rownames EXPLICITLY
+    count_matrix <- as.matrix(count_matrix)
+    rownames(count_matrix) <- gene_ids
+    
+    print("DEBUG: After setting rownames:")
+    print(paste("First 5 rownames:", paste(head(rownames(count_matrix), 5), collapse=", ")))
+    print(paste("rownames(count_matrix) is NULL?", is.null(rownames(count_matrix))))
+    
+    # Round fractional counts to integers (required by DESeq2)
+    gene_ids_saved <- rownames(count_matrix)
+    count_matrix <- round(count_matrix)
+    rownames(count_matrix) <- gene_ids_saved
+    
+    print("DEBUG: After rounding, rownames preserved:")
+    print(paste("First 5 rownames:", paste(head(rownames(count_matrix), 5), collapse=", ")))
+    
+    # Extract sample IDs from column names
+    sample_ids <- colnames(count_matrix)
+    sample_ids <- sub(".*(SRR\\d+).*", "\\1", sample_ids)
+    colnames(count_matrix) <- sample_ids
+    
+    print("Count matrix sample IDs:")
+    print(colnames(count_matrix))
     
     # Read in the sample mappings
     use_hardcoded <- TRUE
@@ -144,20 +186,8 @@ if (input_type == "Count_matrix") {
         print(sampleData)
     }
     
-    # Convert count data to a matrix
-    geneID <- rawCounts$Geneid
-    sampleIndex <- grepl("SRR\\d+", colnames(rawCounts))
-    rawCounts <- as.matrix(rawCounts[,sampleIndex])
-    rownames(rawCounts) <- geneID
-    
-    # Extract sample IDs from column names
-    sample_ids <- colnames(rawCounts)
-    sample_ids <- sub(".*(SRR\\d+).*", "\\1", sample_ids)
-    colnames(rawCounts) <- sample_ids
-    
-    print("Count matrix sample IDs:")
-    print(colnames(rawCounts))
-    head(rawCounts)
+    # Set rawCounts for compatibility with rest of code
+    rawCounts <- count_matrix
     
     # Convert sample variable mappings
     rownames(sampleData) <- sampleData$Run
@@ -181,6 +211,13 @@ if (input_type == "Count_matrix") {
     rawCounts <- rawCounts[,unique(rownames(sampleData))]
     all(colnames(rawCounts) == rownames(sampleData))
     
+    print("DEBUG: Before creating DESeqDataSet:")
+    print(paste("rawCounts class:", class(rawCounts)))
+    print(paste("rawCounts is matrix?", is.matrix(rawCounts)))
+    print(paste("rawCounts rownames are NULL?", is.null(rownames(rawCounts))))
+    print(paste("rawCounts has", nrow(rawCounts), "genes"))
+    print(paste("First 5 rownames:", paste(head(rownames(rawCounts), 5), collapse=", ")))
+    
     # Create DESeq2 dataset
     if (condition_name %in% colnames(sampleData)) {
         design_formula <- as.formula(paste("~", condition_name))
@@ -191,6 +228,12 @@ if (input_type == "Count_matrix") {
     print(paste("Design formula:", deparse(design_formula)))
     
     deseq2Data <- DESeqDataSetFromMatrix(countData=rawCounts, colData=sampleData, design=design_formula)
+    
+    print("DEBUG: After creating DESeqDataSet:")
+    print(paste("deseq2Data rownames are NULL?", is.null(rownames(deseq2Data))))
+    print(paste("deseq2Data has", nrow(deseq2Data), "genes"))
+    print(paste("First 5 rownames:", paste(head(rownames(deseq2Data), 5), collapse=", ")))
+    
     condition <- condition_name
 
 } else if (input_type == "Transcript_abundance") {
@@ -276,8 +319,9 @@ summary(deseq2Results)
 # Count significant genes
 print(paste("Number of significant genes (padj <", alpha, "):", sum(deseq2Results$padj < alpha, na.rm=TRUE)))
 
-# Sort by p-value
-res <- deseq2Results[order(deseq2Results$padj),]
+# Sort by p-value - rownames are preserved in data.frame conversion
+res <- as.data.frame(deseq2Results)
+res <- res[order(res$padj), ]
 
 # Get output directory from environment variable or use default
 output_dir <- Sys.getenv("OUTPUT_DIR", unset = "../results")
@@ -309,16 +353,57 @@ print(paste("MA plot saved to:", output_ma_file))
 plots_dir <- file.path(output_dir, "plots_by_gene")
 dir.create(plots_dir, recursive=TRUE, showWarnings=FALSE)
 
-for (i in 1:plots) {
-    a <- plotCounts(deseq2Data, gene=res@rownames[i], intgroup=condition, returnData=TRUE)
+# Get top genes by p-value (regardless of significance)
+# Sort by p-value, NAs will be at the end
+res_ordered <- res[order(res$pvalue, na.last=TRUE), ]
+# Remove rows with NA p-values
+res_ordered <- res_ordered[!is.na(res_ordered$pvalue), ]
+
+num_to_plot <- min(plots, nrow(res_ordered))
+
+if (num_to_plot > 0) {
+    print(paste("Plotting", num_to_plot, "genes with lowest p-values"))
+    plots_generated <- 0
     
-    b <- ggplot(a, aes(x=condition, y=count)) + 
-        geom_point(position=position_jitter(w=0.1,h=0), color="black", size=3.0) + 
-        theme(axis.text.x = element_text(angle = 45, vjust = 1, hjust=1))
+    # Get the condition column name from colData
+    intgroup_col <- colnames(colData(deseq2Data))[1]
+    print(paste("Using intgroup column:", intgroup_col))
     
-    ggsave(file=file.path(plots_dir, paste0(res@rownames[i], ".png")), plot=b, width=10, height=8)
+    for (i in 1:num_to_plot) {
+        gene_name <- rownames(res_ordered)[i]
+        
+        # Skip if gene doesn't exist
+        if (is.null(gene_name) || length(gene_name) == 0 || is.na(gene_name) || gene_name == "") {
+            next
+        }
+        if (!(gene_name %in% rownames(deseq2Data))) {
+            next
+        }
+        
+        # Try to generate plot, skip if it fails
+        tryCatch({
+            a <- plotCounts(deseq2Data, gene=gene_name, intgroup=intgroup_col, returnData=TRUE)
+            
+            if (nrow(a) > 0 && intgroup_col %in% colnames(a)) {
+                # Use aes_string to dynamically reference the column
+                b <- ggplot(a, aes_string(x=intgroup_col, y="count")) + 
+                    geom_point(position=position_jitter(w=0.1,h=0), color="black", size=3.0) + 
+                    theme(axis.text.x = element_text(angle = 45, vjust = 1, hjust=1)) +
+                    ggtitle(gene_name)
+                
+                # Clean gene name for filename
+                safe_gene_name <- gsub("[^A-Za-z0-9_.-]", "_", gene_name)
+                ggsave(file=file.path(plots_dir, paste0(safe_gene_name, ".png")), plot=b, width=10, height=8)
+                plots_generated <- plots_generated + 1
+            }
+        }, error = function(e) {
+            print(paste("Error plotting gene", gene_name, ":", e$message))
+        })
+    }
+    print(paste("Generated", plots_generated, "gene-specific plots"))
+} else {
+    print("No genes available to plot")
 }
-print(paste("Generated", plots, "gene-specific plots"))
 
 # Volcano Plot
 output_volcano_file <- file.path(output_dir, 'volcano_plot.png')
