@@ -351,7 +351,13 @@ hist(log10(total_counts + 1), breaks = 50,
      xlab = "log10(Total Counts + 1)", 
      col = "lightblue", border = "white")
 abline(v = log10(min_read_count + 1), col = "red", lwd = 2, lty = 2)
-legend("topright", legend = paste("Filter threshold =", min_read_count), 
+# Add text showing actual threshold value and log position
+threshold_log_pos <- log10(min_read_count + 1)
+text(x = threshold_log_pos, y = par("usr")[4] * 0.95, 
+     labels = paste0("Threshold = ", min_read_count, " reads\n(log10 = ", 
+                     round(threshold_log_pos, 2), ")"), 
+     pos = 4, col = "red", cex = 0.8)
+legend("topright", legend = "Filter threshold", 
        col = "red", lty = 2, lwd = 2)
 ```
 
@@ -360,6 +366,9 @@ legend("topright", legend = paste("Filter threshold =", min_read_count),
 ```{r apply-filter}
 cat("\n=== Applying Filter ===\n")
 cat("Removing genes with ≤", min_read_count, "total reads\n\n")
+
+# Store pre-filter counts for comparison
+pre_filter_counts <- rowSums(counts(deseq2Data))
 
 # Show effect of filtering
 cat("Before filtering:", nrow(deseq2Data), "genes\n")
@@ -371,7 +380,72 @@ cat("Removed:", nrow(deseq2Data) - genes_passing, "genes (",
 # Apply filter
 deseq2Data <- deseq2Data[rowSums(counts(deseq2Data)) > min_read_count, ]
 
+# Store post-filter counts
+post_filter_counts <- rowSums(counts(deseq2Data))
+
 cat("✓ Filtering complete\n")
+```
+
+## 3.3 Post-filtering Visualization
+
+```{r post-filter-plot, fig.width=12, fig.height=5}
+# Create side-by-side comparison
+par(mfrow = c(1, 2))
+
+# Before filtering
+hist(log10(pre_filter_counts + 1), breaks = 50, 
+     main = "Before Filtering",
+     xlab = "log10(Total Counts + 1)", 
+     col = "lightcoral", border = "white",
+     xlim = range(log10(c(pre_filter_counts, post_filter_counts) + 1)))
+abline(v = log10(min_read_count + 1), col = "red", lwd = 2, lty = 2)
+text(x = log10(min_read_count + 1), y = par("usr")[4] * 0.9, 
+     labels = paste("Threshold =", min_read_count), pos = 4, col = "red", cex = 0.9)
+mtext(paste("n =", length(pre_filter_counts), "genes"), side = 3, line = 0.5, cex = 0.9)
+
+# After filtering
+hist(log10(post_filter_counts + 1), breaks = 50, 
+     main = "After Filtering",
+     xlab = "log10(Total Counts + 1)", 
+     col = "lightgreen", border = "white",
+     xlim = range(log10(c(pre_filter_counts, post_filter_counts) + 1)))
+mtext(paste("n =", length(post_filter_counts), "genes"), side = 3, line = 0.5, cex = 0.9)
+
+par(mfrow = c(1, 1))
+
+# Print summary statistics comparison
+cat("\n=== Filtering Impact ===\n")
+cat("Count distribution before filtering:\n")
+print(summary(pre_filter_counts))
+cat("\nCount distribution after filtering:\n")
+print(summary(post_filter_counts))
+cat("\nGenes retained:", length(post_filter_counts), "/", length(pre_filter_counts),
+    "(", round(100 * length(post_filter_counts) / length(pre_filter_counts), 1), "%)\n")
+
+# Save comparison plot
+filter_plot_file <- file.path(output_dir, "filtering_comparison.png")
+png(filter_plot_file, width = 1000, height = 400)
+par(mfrow = c(1, 2))
+hist(log10(pre_filter_counts + 1), breaks = 50, 
+     main = "Before Filtering",
+     xlab = "log10(Total Counts + 1)", 
+     col = "lightcoral", border = "white",
+     xlim = range(log10(c(pre_filter_counts, post_filter_counts) + 1)))
+abline(v = log10(min_read_count + 1), col = "red", lwd = 2, lty = 2)
+text(x = log10(min_read_count + 1), y = par("usr")[4] * 0.9, 
+     labels = paste("Threshold =", min_read_count), pos = 4, col = "red", cex = 0.9)
+mtext(paste("n =", length(pre_filter_counts), "genes"), side = 3, line = 0.5, cex = 0.9)
+
+hist(log10(post_filter_counts + 1), breaks = 50, 
+     main = "After Filtering",
+     xlab = "log10(Total Counts + 1)", 
+     col = "lightgreen", border = "white",
+     xlim = range(log10(c(pre_filter_counts, post_filter_counts) + 1)))
+mtext(paste("n =", length(post_filter_counts), "genes"), side = 3, line = 0.5, cex = 0.9)
+dev.off()
+par(mfrow = c(1, 1))
+
+cat("\n✓ Filtering comparison plot saved to:", filter_plot_file, "\n")
 ```
 
 ---
@@ -400,6 +474,10 @@ summary(deseq2Results)
 ## 4.2 Results Overview
 
 ```{r results-overview}
+# Count genes with valid p-values
+n_total_tested <- sum(!is.na(deseq2Results$padj))
+n_na_padj <- sum(is.na(deseq2Results$padj))
+
 # Count significant genes
 n_sig <- sum(deseq2Results$padj < alpha_threshold, na.rm = TRUE)
 n_sig_up <- sum(deseq2Results$padj < alpha_threshold & 
@@ -407,10 +485,20 @@ n_sig_up <- sum(deseq2Results$padj < alpha_threshold &
 n_sig_down <- sum(deseq2Results$padj < alpha_threshold & 
                   deseq2Results$log2FoldChange < 0, na.rm = TRUE)
 
-cat("\n=== Significant Genes (padj <", alpha_threshold, ") ===\n")
-cat("Total significant:", n_sig, "\n")
+# Count non-significant genes
+n_not_sig <- n_total_tested - n_sig
+
+cat("\n=== Gene Testing Summary ===\n")
+cat("Total genes tested:", n_total_tested, "\n")
+cat("Genes with NA adjusted p-value:", n_na_padj, "\n\n")
+
+cat("=== Significance Threshold (padj <", alpha_threshold, ") ===\n")
+cat("Genes passing threshold (significant):", n_sig, 
+    "(", round(100 * n_sig / n_total_tested, 1), "%)\n")
 cat("  Up-regulated:", n_sig_up, "\n")
 cat("  Down-regulated:", n_sig_down, "\n\n")
+cat("Genes removed (not significant):", n_not_sig, 
+    "(", round(100 * n_not_sig / n_total_tested, 1), "%)\n\n")
 
 # Sort by p-value (not adjusted) to get top genes for plotting
 # Convert to data.frame FIRST to preserve rownames, then order
@@ -606,12 +694,17 @@ cat("  Min read threshold:", min_read_count, "\n")
 cat("  Alpha threshold:", alpha_threshold, "\n\n")
 
 cat("Results:\n")
-cat("  Significant genes:", n_sig, "\n")
-cat("  Up-regulated:", n_sig_up, "\n")
-cat("  Down-regulated:", n_sig_down, "\n\n")
+cat("  Total genes tested:", n_total_tested, "\n")
+cat("  Significant genes (padj <", alpha_threshold, "):", n_sig, 
+    "(", round(100 * n_sig / n_total_tested, 1), "%)\n")
+cat("    Up-regulated:", n_sig_up, "\n")
+cat("    Down-regulated:", n_sig_down, "\n")
+cat("  Not significant (removed):", n_not_sig, 
+    "(", round(100 * n_not_sig / n_total_tested, 1), "%)\n\n")
 
 cat("Outputs saved to:", output_dir, "\n")
 cat("  - Results CSV:", paste0(output_filename, ".csv"), "\n")
+cat("  - Filtering comparison: filtering_comparison.png\n")
 cat("  - MA plot: MA_plot.png\n")
 cat("  - Volcano plot: volcano_plot.png\n")
 cat("  - PCA plot: PCA.png\n")
