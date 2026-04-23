@@ -13,14 +13,19 @@ echo "=========================================="
 echo "Using metadata template..."
 cp metadata_template.csv ../scratch/metadata.csv
 
-# Set default parameters for the salmon gene counts
-INPUT_TYPE="Count_matrix"
-COUNTS_FILE="../data/TranscriptAbundance/star_salmon/salmon.merged.gene_counts.tsv"
-METADATA_FILE="../scratch/metadata.csv"
-CONDITION="condition"
-MIN_READS="5"
-ALPHA="0.05"
-NUM_PLOTS="6"
+# Read parameters from App Panel (ordered parameters)
+# Parameters: INPUT_TYPE COUNTS_FILE COL_DATA TX2GENE FILES_PATH METADATA_FILE CONDITION MIN_READS ALPHA NUM_PLOTS OUTPUT_PREFIX
+INPUT_TYPE="${1:-Count_matrix}"
+COUNTS_FILE="${2:-../data/TranscriptAbundance/star_salmon/salmon.merged.gene_counts.tsv}"
+COL_DATA="${3:-}"
+TX2GENE="${4:-}"
+FILES_PATH="${5:-}"
+METADATA_FILE="${6:-../scratch/metadata.csv}"
+CONDITION="${7:-condition}"
+MIN_READS="${8:-5}"
+ALPHA="${9:-0.05}"
+NUM_PLOTS="${10:-6}"
+OUTPUT_PREFIX="${11:-deseq2_results}"
 
 echo ""
 echo "Analysis Parameters:"
@@ -42,7 +47,7 @@ echo "Output: /results/results_rscript/"
 echo "------------------------------------------"
 
 export OUTPUT_DIR="../results/results_rscript"
-Rscript deseq2_analysis.R "$INPUT_TYPE" "$COUNTS_FILE" "" "" "" "$METADATA_FILE" "$CONDITION" "$MIN_READS" "$ALPHA" "$NUM_PLOTS" "deseq2_results"
+Rscript deseq2_analysis.R "$INPUT_TYPE" "$COUNTS_FILE" "$COL_DATA" "$TX2GENE" "$FILES_PATH" "$METADATA_FILE" "$CONDITION" "$MIN_READS" "$ALPHA" "$NUM_PLOTS" "$OUTPUT_PREFIX"
 
 echo ""
 echo "✓ R Script analysis complete"
