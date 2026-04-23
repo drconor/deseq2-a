@@ -35,7 +35,6 @@ if (length(args) == 0 || nchar(args[3]) == 0) {
     file_name <- paste(".*", args[3], ".*", sep ="")
     transcripts <- list.files(path = "../data", pattern = file_name, full.names = TRUE, recursive=TRUE)
 }
-print(paste("Multiple data files:", transcripts))
 
 # Arg 4: File that associates transcripts with genes
 if (length(args) == 0 || nchar(args[4]) == 0) {
@@ -43,7 +42,6 @@ if (length(args) == 0 || nchar(args[4]) == 0) {
 } else {
     transcripts_genes <- args[4]
 }
-print(paste("File that associates genes with transcripts:", transcripts_genes))
 
 # Arg 5: Type of transcript abundance analysis
 if (length(args) == 0 || nchar(args[5]) == 0) {
@@ -118,39 +116,22 @@ if (input_type == "Count_matrix") {
     # Read in the raw read counts - DO NOT set row.names yet
     rawCounts <- read.table(counts, header=TRUE, sep="\t", comment.char="#", stringsAsFactors=FALSE, check.names=FALSE)
     
-    print("DEBUG: Initial data structure:")
-    print(paste("Class:", class(rawCounts)))
-    print(paste("Dimensions:", nrow(rawCounts), "x", ncol(rawCounts)))
-    print("First few column names:")
-    print(head(colnames(rawCounts), 10))
-    
     # Extract gene IDs from first column (whatever it's called)
     gene_id_col <- colnames(rawCounts)[1]
-    print(paste("DEBUG: Using column", gene_id_col, "as gene IDs"))
     gene_ids <- rawCounts[[1]]
-    print(paste("First 5 gene IDs:", paste(head(gene_ids, 5), collapse=", ")))
     
     # Select only numeric columns (sample columns)
     numeric_cols <- sapply(rawCounts, is.numeric)
     count_matrix <- rawCounts[, numeric_cols, drop=FALSE]
     
-    print(paste("DEBUG: After selecting numeric columns, dimensions:", nrow(count_matrix), "x", ncol(count_matrix)))
-    
     # Convert to matrix and set rownames EXPLICITLY
     count_matrix <- as.matrix(count_matrix)
     rownames(count_matrix) <- gene_ids
-    
-    print("DEBUG: After setting rownames:")
-    print(paste("First 5 rownames:", paste(head(rownames(count_matrix), 5), collapse=", ")))
-    print(paste("rownames(count_matrix) is NULL?", is.null(rownames(count_matrix))))
     
     # Round fractional counts to integers (required by DESeq2)
     gene_ids_saved <- rownames(count_matrix)
     count_matrix <- round(count_matrix)
     rownames(count_matrix) <- gene_ids_saved
-    
-    print("DEBUG: After rounding, rownames preserved:")
-    print(paste("First 5 rownames:", paste(head(rownames(count_matrix), 5), collapse=", ")))
     
     # Extract sample IDs from column names
     sample_ids <- colnames(count_matrix)
@@ -211,13 +192,6 @@ if (input_type == "Count_matrix") {
     rawCounts <- rawCounts[,unique(rownames(sampleData))]
     all(colnames(rawCounts) == rownames(sampleData))
     
-    print("DEBUG: Before creating DESeqDataSet:")
-    print(paste("rawCounts class:", class(rawCounts)))
-    print(paste("rawCounts is matrix?", is.matrix(rawCounts)))
-    print(paste("rawCounts rownames are NULL?", is.null(rownames(rawCounts))))
-    print(paste("rawCounts has", nrow(rawCounts), "genes"))
-    print(paste("First 5 rownames:", paste(head(rownames(rawCounts), 5), collapse=", ")))
-    
     # Create DESeq2 dataset
     if (condition_name %in% colnames(sampleData)) {
         design_formula <- as.formula(paste("~", condition_name))
@@ -228,11 +202,6 @@ if (input_type == "Count_matrix") {
     print(paste("Design formula:", deparse(design_formula)))
     
     deseq2Data <- DESeqDataSetFromMatrix(countData=rawCounts, colData=sampleData, design=design_formula)
-    
-    print("DEBUG: After creating DESeqDataSet:")
-    print(paste("deseq2Data rownames are NULL?", is.null(rownames(deseq2Data))))
-    print(paste("deseq2Data has", nrow(deseq2Data), "genes"))
-    print(paste("First 5 rownames:", paste(head(rownames(deseq2Data), 5), collapse=", ")))
     
     condition <- condition_name
 
