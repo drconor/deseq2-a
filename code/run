@@ -9,10 +9,6 @@ echo "DESeq2 Differential Expression Analysis"
 echo "Running both R Script and RMD versions"
 echo "=========================================="
 
-# Use the metadata template from code directory
-echo "Using metadata template..."
-cp metadata_template.csv ../scratch/metadata.csv
-
 # Read parameters from App Panel (ordered parameters)
 # Parameters: INPUT_TYPE COUNTS_FILE COL_DATA TX2GENE FILES_PATH METADATA_FILE CONDITION MIN_READS ALPHA NUM_PLOTS OUTPUT_PREFIX
 INPUT_TYPE="${1:-Count_matrix}"
@@ -20,12 +16,21 @@ COUNTS_FILE="${2:-../data/TranscriptAbundance/star_salmon/salmon.merged.gene_cou
 COL_DATA="${3:-}"
 TX2GENE="${4:-}"
 FILES_PATH="${5:-}"
-METADATA_FILE="${6:-../scratch/metadata.csv}"
+METADATA_FILE="${6:-}"
 CONDITION="${7:-condition}"
 MIN_READS="${8:-5}"
 ALPHA="${9:-0.05}"
 NUM_PLOTS="${10:-6}"
 OUTPUT_PREFIX="${11:-deseq2_results}"
+
+# If no metadata file specified via app panel, use the template
+if [ -z "$METADATA_FILE" ]; then
+  echo "No metadata file specified, using template..."
+  cp metadata_template.csv ../scratch/metadata.csv
+  METADATA_FILE="../scratch/metadata.csv"
+else
+  echo "Using specified metadata file: $METADATA_FILE"
+fi
 
 echo ""
 echo "Analysis Parameters:"
